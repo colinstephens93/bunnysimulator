@@ -7,6 +7,7 @@ import { useGLTF } from '@react-three/drei'
 export const BUNNY_MODELS = {
   new: {
     label: 'New',
+    legacyFur: true,
     url: import.meta.env.BASE_URL + 'bunny.glb',
     blush: [0.02, -0.04, 0.01], // offset from each eye to the cheek
     accessories: {
@@ -18,6 +19,7 @@ export const BUNNY_MODELS = {
   },
   classic: {
     label: 'Classic',
+    legacyFur: true,
     url: import.meta.env.BASE_URL + 'bunny-classic.glb',
     blush: [0.014, -0.045, -0.008],
     accessories: {

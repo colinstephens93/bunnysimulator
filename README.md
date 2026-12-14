@@ -83,3 +83,10 @@ Progress is saved in the browser under `hannahsBunny.save` and settings under
 `hannahsBunny.settings`. Saves from before the rename (`goldenHourBunny.v2`, and the
 original `goldenHourBunny` format) are still read when no newer save exists, and are
 left untouched, so nobody loses their bunny.
+
+### Bunny visual quality
+
+See [the bunny quality plan](docs/bunny-quality-plan.md) for the current asset
+inventory, replacement rig requirements, and iPhone acceptance targets.
+Authored fur materials retain their texture maps. Only the bundled designs opt
+into the original plush material styling through `legacyFur` in `bunnyModels.js`.

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { buildAccessories } from './accessories'
+import { createFurMaterial } from './materials'
 
 // Make this bunny's own copy of the loaded model: fur materials it can tint
 // when the coat gets scruffy, rosy cheeks, and the accessories, each fitted
@@ -18,18 +19,7 @@ export function prepareBunny(gltf, design) {
       const list = Array.isArray(o.material) ? o.material : [o.material]
       const next = list.map((m) => {
         if (m.name.startsWith('Fur')) {
-          const base = m.color.clone()
-          if (m.name === 'Fur_Cream') base.lerp(new THREE.Color(0.95, 0.72, 0.45), 0.25)
-          const pm = new THREE.MeshPhysicalMaterial({
-            name: m.name,
-            color: base.clone(),
-            roughness: 0.9,
-            sheen: 1,
-            sheenRoughness: 0.5,
-            sheenColor: new THREE.Color('#fff3df'),
-            side: THREE.DoubleSide
-          })
-          pm.userData.base = base
+          const pm = createFurMaterial(m, { legacy: design.legacyFur === true })
           furMats.push(pm)
           return pm
         }

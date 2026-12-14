@@ -8,6 +8,7 @@ import { world, clampToBounds } from '../world'
 import { fx } from './Particles'
 import { SCALE, rotateBoneInBunnyFrame } from './bunny/rig'
 import { bunnyModel } from '../bunnyModels'
+import { createFurMaterial } from './bunny/materials'
 
 // Two bunny friends that live in the garden. They keep the player's bunny
 // company and copy what it does: eat when it eats, sit when it sits, hop when
@@ -70,7 +71,8 @@ export default function Friends() {
 }
 
 function Friend({ cfg }) {
-  const gltf = useGLTF(bunnyModel(useGame((s) => s.settings.bunnyModel)).url)
+  const design = bunnyModel(useGame((s) => s.settings.bunnyModel))
+  const gltf = useGLTF(design.url)
   const group = useRef()
   const lowPower = useGame((s) => s.settings.lowPower)
 
@@ -86,14 +88,9 @@ function Friend({ cfg }) {
         const list = Array.isArray(o.material) ? o.material : [o.material]
         const next = list.map((m) => {
           if (m.name.startsWith('Fur')) {
-            return new THREE.MeshPhysicalMaterial({
-              name: m.name,
-              color: new THREE.Color(m.name === 'Fur_Cream' ? cfg.fur : cfg.light),
-              roughness: 0.9,
-              sheen: 1,
-              sheenRoughness: 0.5,
-              sheenColor: new THREE.Color('#fff3df'),
-              side: THREE.DoubleSide
+            return createFurMaterial(m, {
+              legacy: design.legacyFur === true,
+              color: m.name === 'Fur_Cream' ? cfg.fur : cfg.light
             })
           }
           return m.clone()
@@ -102,7 +99,7 @@ function Friend({ cfg }) {
       }
     })
     return { model, bones }
-  }, [gltf, cfg])
+  }, [gltf, cfg, design])
 
   const mixer = useMemo(() => new THREE.AnimationMixer(model), [model])
   const poseBase = useMemo(() => ({}), [model]) // eslint-disable-line react-hooks/exhaustive-deps
