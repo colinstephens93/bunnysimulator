@@ -17,24 +17,41 @@ export function createBunnyState() {
   return {
     state: 'idle', stateStart: 0, clip: null, clipDone: false, afterReact: null, loaf: false,
     moveTarget: new THREE.Vector3(), follow: null, speed: 0.5, arrive: 0.2, onArrive: null,
-    nextIdleAct: 3, holdUntil: 0, lookUntil: 0, lookTarget: new THREE.Vector3(), lookMode: 'none',
+    nextIdleAct: 3, lastIdleKind: null, holdUntil: 0,
+    lookUntil: 0, lookTarget: new THREE.Vector3(), lookMode: 'none', curiousTilt: 0,
     look: { yaw: 0, pitch: 0, roll: 0 },
     squint: 1, earBack: 0, blush: 0, munch: 0, eatPitch: 0,
+    breathPhase: 0, blinkPhase: 0, blinkDur: 0.2, blinkDoubleLeft: 0, nextBlink: 2.2,
     squash: 0, squashV: 0, spin: 0, spinSpeed: 0,
     petDown: false, downAt: 0, downPoint: new THREE.Vector3(), lastPoint: new THREE.Vector3(), lastTime: 0,
-    moved: 0, accum: 0, speedAvg: 0, zone: null, touchLocal: new THREE.Vector3(),
+    moved: 0, accum: 0, speedAvg: 0, zone: null, touchLocal: new THREE.Vector3(), touchVelX: 0,
+    postPetUntil: -10, postPetTiltSign: 1,
     streak: 0, lastTickAt: -10, annoy: 0, upsetUntil: 0, lastToast: -10, lastBinky: -30,
     makeUp: false, makeUpTipShown: false,
-    eat: null, eatUntil: 0, nextMunch: 0,
+    eat: null, eatPhase: 'chew', eatStart: 0, eatUntil: 0, nextMunch: 0, justAte: false,
     nudges: 0, nudgeCooldown: 0, tiredUntil: 0,
-    twirlUntil: 0, earTwitch: [0, 0], nextEarTwitch: 2,
+    twirlUntil: 0, earTwitch: [0, 0], earListen: [0, 0], nextEarTwitch: 2,
     now: 0, dirtyTimer: 0, greeted: false
   }
 }
 
+// Weighted choice helper that avoids repeating the exact previous idle habit.
+export function chooseWeightedIdle(candidates, lastKind, rand = Math.random) {
+  const pool = candidates.map((c) => ({
+    ...c,
+    w: c.id === lastKind ? c.weight * 0.15 : c.weight
+  }))
+  const total = pool.reduce((sum, c) => sum + c.w, 0)
+  let r = rand() * total
+  for (const c of pool) {
+    r -= c.w
+    if (r <= 0) return c.id
+  }
+  return pool[pool.length - 1].id
+}
+
 // The bunny's brain: animation choice, moving around, eating, playing, tricks
-// and idle habits. `s` is the state from createBunnyState(); `actions` are the
-// model's animation actions by clip name.
+// and utility-weighted idle habits.
 export function createBehaviour(s, actions) {
   const play = (name, { loop = true, fade = 0.25, speed = 1 } = {}) => {
     const next = actions[name]
@@ -65,11 +82,18 @@ export function createBehaviour(s, actions) {
     s.stateStart = s.now
   }
 
+  const clearHandTreat = () => {
+    world.handTreat.active = false
+    world.handTreat.progress = 0
+  }
+
   const toIdle = () => {
     setState('idle')
     s.follow = null
     s.onArrive = null
     s.loaf = false
+    s.curiousTilt = 0
+    clearHandTreat()
     play('Idle', { fade: 0.35 })
   }
 
@@ -95,19 +119,37 @@ export function createBehaviour(s, actions) {
     play(clip, { loop: false, fade: 0.3 })
   }
 
-  const mouthPos = (out) => {
+  const mouthPos = (out, dist = 0.26, y = 0.28) => {
     const bun = world.bunny
-    return out.set(bun.pos.x + Math.sin(bun.yaw) * 0.2, 0.16, bun.pos.z + Math.cos(bun.yaw) * 0.2)
+    return out.set(bun.pos.x + Math.sin(bun.yaw) * dist, y, bun.pos.z + Math.cos(bun.yaw) * dist)
   }
 
-  const startEat = (item) => {
+  const startEat = (item, camera) => {
     const bun = world.bunny
-    if (item.x !== undefined) bun.yaw = Math.atan2(item.x - bun.pos.x, item.z - bun.pos.z)
+    if (item.hand && camera) {
+      // Turn gracefully toward the player when being hand-fed!
+      bun.yaw = Math.atan2(camera.position.x - bun.pos.x, camera.position.z - bun.pos.z)
+    } else if (item.x !== undefined) {
+      bun.yaw = Math.atan2(item.x - bun.pos.x, item.z - bun.pos.z)
+    }
     setState('eat')
     s.eat = item
-    s.eatUntil = s.now + (item.kind === 'treat' ? 1.8 : 3.2)
-    s.nextMunch = s.now
-    play('Idle', { fade: 0.3 })
+    s.eatStart = s.now
+    // Sniff beat (0.45s) before nibbling treats so it feels genuinely responsive and animal-like!
+    const sniffDur = item.kind === 'treat' ? 0.45 : 0.25
+    const chewDur = item.kind === 'treat' ? 1.85 : 3.0
+    s.eatPhase = 'sniff'
+    s.eatSniffEnd = s.now + sniffDur
+    s.eatUntil = s.now + sniffDur + chewDur
+    s.nextMunch = s.eatSniffEnd
+    if (item.hand) {
+      world.handTreat.active = true
+      world.handTreat.treat = item.treat || 'carrot'
+      world.handTreat.progress = 0
+      mouthPos(world.handTreat.pos, 0.29, 0.30)
+      world.handTreat.yaw = bun.yaw
+    }
+    play('Idle', { fade: 0.25 })
   }
 
   const finishEat = () => {
@@ -115,6 +157,8 @@ export function createBehaviour(s, actions) {
     const item = s.eat
     s.eat = null
     s.munch = 0
+    s.justAte = true
+    clearHandTreat()
     if (item.id) g.removeItem(item.id)
     g.progress(item.kind === 'treat' ? 'treat' : 'meal')
     if (item.kind === 'treat') {
@@ -139,7 +183,7 @@ export function createBehaviour(s, actions) {
       toast('Ahh, refreshing', 0)
     }
     fx.burst('heart', _v.copy(world.bunny.head).add(_v2.set(0, 0.12, 0)), 5)
-    fx.burst('sparkle', mouthPos(_v), 6)
+    fx.burst('sparkle', mouthPos(_v, 0.24, 0.22), 6)
     sfx.happy()
     react('Yes')
   }
@@ -162,7 +206,12 @@ export function createBehaviour(s, actions) {
     react('Jump', { speed: 1.1 })
     if (s.nudges % 6 === 0) {
       s.tiredUntil = s.now + 7
-      s.afterReact = () => { hold('Sit', 6); s.loaf = true }
+      s.afterReact = () => {
+        setState('hold')
+        s.holdUntil = s.now + 6
+        s.loaf = true
+        play(actions.Loaf ? 'Loaf' : 'Sit', { loop: !!actions.Loaf, fade: 0.35 })
+      }
       toast('{n} is taking a little break', 0)
     } else if (s.nudges % 3 === 0) {
       toast(pick(['{n} loves this game!', 'Zoomies!', 'What a good bun']), 2)
@@ -173,6 +222,7 @@ export function createBehaviour(s, actions) {
     s.lastBinky = s.now
     s.petDown = false
     world.petting = false
+    clearHandTreat()
     s.spin = Math.PI * 2
     s.spinSpeed = (Math.PI * 2) / 0.7
     react('Jump', { speed: 1.0 })
@@ -190,6 +240,7 @@ export function createBehaviour(s, actions) {
     s.streak = 0
     s.petDown = false
     world.petting = false
+    clearHandTreat()
     useGame.getState().change({ joy: -6 })
     fx.burst('grump', world.bunny.head, 6)
     sfx.thump()
@@ -202,7 +253,6 @@ export function createBehaviour(s, actions) {
     }
     react('No')
     s.afterReact = () => {
-      // Hop a short distance away from the camera.
       const bun = world.bunny
       const away = Math.random() < 0.5 ? -1 : 1
       goTo(bun.pos.x + away * 0.5, bun.pos.z - 0.35, { speed: 0.9, clip: 'Run' })
@@ -218,6 +268,7 @@ export function createBehaviour(s, actions) {
     }
     s.eat = null
     s.munch = 0
+    clearHandTreat()
     g.progress('trick')
     const bun = world.bunny
     const reward = () => {
@@ -244,7 +295,6 @@ export function createBehaviour(s, actions) {
       })
       return
     }
-    // Face the camera before performing.
     bun.yaw = Math.atan2(camera.position.x - bun.pos.x, camera.position.z - bun.pos.z)
     s.lookMode = 'camera'
     s.lookUntil = s.now + 3
@@ -262,71 +312,122 @@ export function createBehaviour(s, actions) {
     }
   }
 
-  const idleAct = () => {
+  // Utility-weighted autonomous idle behavior so watching the bunny with zero
+  // input stays organic, varied, and full of rabbit personality!
+  const idleAct = (camera) => {
     const g = useGame.getState()
-    const r = Math.random()
-    s.nextIdleAct = s.now + 3.5 + Math.random() * 4.5
-    if (g.night && g.scene === 'bedroom' && Math.random() < 0.55) {
-      // Late at night the bunny mostly dozes in a loaf.
-      hold('Sit', 6 + Math.random() * 4)
+    const effectiveNight = g.settings.lighting === 'night' || (g.settings.lighting === 'auto' && g.night)
+    s.nextIdleAct = s.now + 3.4 + Math.random() * 4.2
+
+    const candidates = [
+      { id: 'curiousLook', weight: 2.2 + (g.needs.bond > 35 ? 0.8 : 0) },
+      { id: 'sniff', weight: 2.1 + (g.needs.food < 45 ? 1.0 : 0) },
+      { id: 'lookAround', weight: 1.7 },
+      { id: 'groom', weight: (s.justAte ? 3.5 : 1.1) + (g.needs.clean < 65 ? 1.5 : 0) },
+      { id: 'loaf', weight: effectiveNight && g.scene === 'bedroom' ? 4.8 : (g.needs.joy > 70 ? 1.6 : 1.0) },
+      { id: 'wander', weight: effectiveNight ? 0.6 : 1.8 }
+    ]
+    if (g.scene === 'bedroom') {
+      candidates.push({ id: 'plush', weight: 0.9 })
+    }
+    if (camera && g.needs.bond >= 25 && world.bunny.pos.distanceTo(camera.position) > 2.3) {
+      candidates.push({ id: 'approach', weight: 1.1 })
+    }
+
+    const chosen = chooseWeightedIdle(candidates, s.lastIdleKind)
+    s.lastIdleKind = chosen
+    s.justAte = false
+
+    if (chosen === 'loaf') {
+      setState('hold')
       s.loaf = true
-      s.nextIdleAct = s.now + 8
-      if (Math.random() < 0.5) sfx.yawn()
+      s.holdUntil = s.now + (effectiveNight ? 7 + Math.random() * 4 : 4.5 + Math.random() * 3)
+      s.nextIdleAct = s.holdUntil + 1.5
+      play(actions.Loaf ? 'Loaf' : 'Sit', { loop: !!actions.Loaf, fade: 0.4 })
+      if (effectiveNight && Math.random() < 0.45) sfx.yawn()
       return
     }
-    if (g.scene === 'bedroom' && Math.random() < 0.12) {
-      // Visit one of the plushes on the bed and give it a nuzzle.
-      const [px, pz, ax, az] = pick([
-        [1.0, -0.5, 0.68, -0.38], // duck
-        [-1.12, -0.98, -1.0, -0.62], // Hello Kitty
-        [-0.5, -1.0, -0.45, -0.62] // Miffy
-      ])
-      goTo(ax, az, {
-        speed: 0.5,
-        arrive: 0.08,
+    if (chosen === 'sniff') {
+      setState('sniff')
+      s.holdUntil = s.now + 1.7 + Math.random() * 0.9
+      s.lookMode = 'none'
+      if (actions.Sniff) play('Sniff', { loop: false, fade: 0.25 })
+      else play('Idle', { fade: 0.25 })
+      return
+    }
+    if (chosen === 'groom') {
+      react('Wave', { speed: 0.72 }) // adorable double-paw face-wash groom
+      return
+    }
+    if (chosen === 'curiousLook') {
+      s.lookMode = 'camera'
+      s.lookUntil = s.now + 2.8 + Math.random() * 1.4
+      s.curiousTilt = (Math.random() < 0.5 ? -1 : 1) * (0.10 + Math.random() * 0.08)
+      if (g.needs.joy > 72 && Math.random() < 0.4) react('Yes', { speed: 0.9 })
+      return
+    }
+    if (chosen === 'lookAround') {
+      s.lookMode = 'point'
+      s.curiousTilt = 0
+      s.lookTarget.set(world.bunny.pos.x + (Math.random() - 0.5) * 3, 0.15 + Math.random() * 0.7, world.bunny.pos.z + (Math.random() - 0.3) * 3)
+      s.lookUntil = s.now + 2.0 + Math.random() * 2.0
+      return
+    }
+    if (chosen === 'approach' && camera) {
+      const bun = world.bunny
+      const dx = camera.position.x - bun.pos.x
+      const dz = camera.position.z - bun.pos.z
+      const len = Math.max(0.01, Math.hypot(dx, dz))
+      const step = Math.min(0.6, Math.max(0.2, len - 1.75))
+      s.lookMode = 'camera'
+      s.lookUntil = s.now + 3.5
+      goTo(bun.pos.x + (dx / len) * step, bun.pos.z + (dz / len) * step, {
+        speed: 0.48,
         onArrive: () => {
-          world.bunny.yaw = Math.atan2(px - world.bunny.pos.x, pz - world.bunny.pos.z)
-          fx.burst('heart', _v.set((px + ax) / 2, 0.3, (pz + az) / 2), 3, { scale: 0.8 })
-          react('Yes', { speed: 0.8 })
+          bun.yaw = Math.atan2(camera.position.x - bun.pos.x, camera.position.z - bun.pos.z)
+          s.lookMode = 'camera'
+          s.lookUntil = s.now + 2.8
+          s.curiousTilt = 0.12
         }
       })
       return
     }
-    if (r < 0.32) {
-      // Wander, mostly staying near the middle where it is easy to pet.
-      const bun = world.bunny
-      const x = THREE.MathUtils.clamp(bun.pos.x + (Math.random() - 0.5) * 1.2, -0.8, 0.8)
-      const z = THREE.MathUtils.clamp(bun.pos.z + (Math.random() - 0.5) * 0.9, -0.5, 0.6)
-      goTo(x, z, { speed: 0.45 })
-    } else if (r < 0.58) {
-      s.lookMode = 'point'
-      s.lookTarget.set(world.bunny.pos.x + (Math.random() - 0.5) * 3, Math.random() * 0.8, world.bunny.pos.z + (Math.random() - 0.3) * 3)
-      s.lookUntil = s.now + 2 + Math.random() * 2
-    } else if (r < 0.78) {
-      s.lookMode = 'camera'
-      s.lookUntil = s.now + 2.5
-      if (g.needs.joy > 70 && Math.random() < 0.5) react('Yes', { speed: 0.9 })
-    } else if (r < 0.9) {
-      react('Wave', { speed: 0.7 }) // paw-washing groom
-    } else {
-      hold('Sit', 4 + Math.random() * 3)
-      s.loaf = true
+    if (chosen === 'plush') {
+      const [px, pz, ax, az] = pick([
+        [1.0, -0.5, 0.68, -0.38],
+        [-1.12, -0.98, -1.0, -0.62],
+        [-0.5, -1.0, -0.45, -0.62]
+      ])
+      goTo(ax, az, {
+        speed: 0.48,
+        arrive: 0.08,
+        onArrive: () => {
+          world.bunny.yaw = Math.atan2(px - world.bunny.pos.x, pz - world.bunny.pos.z)
+          fx.burst('heart', _v.set((px + ax) / 2, 0.3, (pz + az) / 2), 3, { scale: 0.8 })
+          react('Yes', { speed: 0.85 })
+        }
+      })
+      return
     }
+    // Gentle wander near the cozy center where it's easy to pet.
+    const bun = world.bunny
+    const x = THREE.MathUtils.clamp(bun.pos.x + (Math.random() - 0.5) * 1.1, -0.75, 0.75)
+    const z = THREE.MathUtils.clamp(bun.pos.z + (Math.random() - 0.5) * 0.8, -0.45, 0.55)
+    goTo(x, z, { speed: 0.44 })
   }
-
 
   // One frame of behaviour: handle UI commands, then advance the state machine.
   const update = (now, dt, camera) => {
     const g = useGame.getState()
     const bun = world.bunny
 
-    // Commands from the UI.
     while (world.commands.length) {
       const cmd = world.commands.shift()
       if (cmd.type === 'trick') runTrick(cmd.id, camera)
       else if (cmd.type === 'goto') {
         s.eat = null
         s.munch = 0
+        clearHandTreat()
         s.lookMode = 'camera'
         s.lookUntil = now + 3
         goTo(cmd.x, cmd.z, {
@@ -341,9 +442,9 @@ export function createBehaviour(s, actions) {
           }
         })
       } else if (cmd.type === 'pose') {
-        // Photo pose: stop, face the camera and look cute.
         s.eat = null
         s.munch = 0
+        clearHandTreat()
         bun.yaw = Math.atan2(camera.position.x - bun.pos.x, camera.position.z - bun.pos.z)
         s.lookMode = 'camera'
         s.lookUntil = now + 4
@@ -353,17 +454,19 @@ export function createBehaviour(s, actions) {
       }
     }
 
-    // First-visit greeting: hop toward the camera.
     if (!s.greeted && world.started) {
       s.greeted = true
       if (g.firstVisit) runTrick('come', camera)
-      else { s.lookMode = 'camera'; s.lookUntil = now + 3; react('Yes') }
+      else { s.lookMode = 'camera'; s.lookUntil = now + 3; s.curiousTilt = 0.1; react('Yes') }
     }
 
     if (s.petDown && now - s.lastTickAt > 1.5) s.streak = Math.max(0, s.streak - 1)
     if (!s.petDown && now - s.lastTickAt > 2) s.streak = 0
     if (now - s.lastTickAt > 2) s.annoy = Math.max(0, s.annoy - dt * ANNOY_DECAY)
-    const dozing = g.night && s.state === 'hold' && s.loaf
+    s.touchVelX *= Math.exp(-8 * dt)
+
+    const effectiveNight = g.settings.lighting === 'night' || (g.settings.lighting === 'auto' && g.night)
+    const dozing = effectiveNight && g.scene === 'bedroom' && s.state === 'hold' && s.loaf
     g.setBubble(now < s.tiredUntil || dozing ? 'tired' : s.streak >= 18 ? 'melting' : null)
 
     if (s.spin > 0) {
@@ -385,8 +488,8 @@ export function createBehaviour(s, actions) {
             if (d < bd) { bd = d; best = it }
           }
           if (best) {
-            const reach = best.kind === 'treat' ? 0.24 : 0.36
-            goTo(best.x, best.z, { speed: 0.75, clip: 'Run', clipSpeed: 0.8, arrive: reach, onArrive: () => startEat(best) })
+            const reach = best.kind === 'treat' ? 0.25 : 0.36
+            goTo(best.x, best.z, { speed: 0.72, clip: 'Run', clipSpeed: 0.8, arrive: reach, onArrive: () => startEat(best, camera) })
             break
           }
         }
@@ -401,7 +504,7 @@ export function createBehaviour(s, actions) {
           })
           break
         }
-        if (now > s.nextIdleAct) idleAct()
+        if (now > s.nextIdleAct) idleAct(camera)
         break
       }
       case 'move': {
@@ -432,11 +535,37 @@ export function createBehaviour(s, actions) {
         if (now - s.stateStart > 7) toIdle()
         break
       }
+      case 'sniff': {
+        if (now > s.holdUntil) toIdle()
+        break
+      }
       case 'eat': {
+        // Phase 1: Sniff curiously before taking first bite
+        if (now < s.eatSniffEnd) {
+          s.eatPhase = 'sniff'
+          s.munch = 0
+          if (s.eat?.hand) {
+            mouthPos(world.handTreat.pos, 0.30, 0.30 + Math.sin(now * 6) * 0.008)
+            world.handTreat.yaw = bun.yaw
+          }
+          break
+        }
+        // Phase 2: Visible biting, chewing, crumbs, and progressive shrinking!
+        s.eatPhase = 'chew'
         s.munch = 1
+        const chewProgress = THREE.MathUtils.clamp((now - s.eatSniffEnd) / Math.max(0.1, s.eatUntil - s.eatSniffEnd), 0, 1)
+        if (s.eat?.hand) {
+          // Move held treat right up to the bunny's mouth and nibble it down step by step!
+          const dist = THREE.MathUtils.lerp(0.28, 0.24, chewProgress)
+          mouthPos(world.handTreat.pos, dist, 0.275 + Math.sin(now * 14) * 0.005)
+          world.handTreat.yaw = bun.yaw
+          world.handTreat.progress = chewProgress
+        } else if (s.eat) {
+          s.eat.biteProgress = chewProgress
+        }
         if (now > s.nextMunch) {
-          s.nextMunch = now + 0.32
-          const mouth = mouthPos(_v)
+          s.nextMunch = now + 0.34
+          const mouth = mouthPos(_v, 0.24, s.eat?.hand ? 0.27 : 0.16)
           if (s.eat.kind === 'water') { sfx.drink(); fx.burst('drop', mouth, 2) }
           else { sfx.munch(); fx.burst('crumb', mouth, 3) }
         }
