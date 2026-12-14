@@ -2,7 +2,9 @@
 
 A cozy 3D bunny companion for mobile Safari (landscape or portrait) and desktop browsers.
 
-Visit your bunny in a sunlit bedroom or a golden-hour garden. Stroke it, brush it, feed it carrots from your hand, toss a ball for it to chase, and teach it tricks as your bond grows.
+Play it at https://colinstephens93.github.io/bunnysimulator/
+
+Visit your bunny in a sunlit bedroom or a golden-hour garden (switch with the tree or house button at the top right). Stroke it, brush it, feed it carrots from your hand, toss a ball for it to chase, and teach it tricks as your bond grows.
 
 ## How to play
 
@@ -17,14 +19,16 @@ Visit your bunny in a sunlit bedroom or a golden-hour garden. Stroke it, brush i
 - **Closet** (bow button): a ribbon bow, cozy scarf, flower crown and party hat unlock as your bond grows.
 - Buttons gently bounce when the bunny needs food, water, brushing or attention. Tap a stat bar for a tip.
 - **Double-tap the floor** to call the bunny over to that spot.
+- **Bedroom plushes**: a duck, Hello Kitty and Miffy sit on the bed. Tap one for a squish; the bunny sometimes wanders over to nuzzle them.
+- **Garden friends**: two bunny friends live in the garden and copy what your bunny does (eating, sitting, binkies, waving), and come over when it is petted or upset.
 - **Photo mode** (camera button): the bunny poses and you can save or share the picture.
 - **Re-centre** (target button) glides the camera back in front of the bunny.
 - **Night time**: after 9pm the bedroom turns to moonlight and the bunny gets sleepy.
 - **Visit streaks**: coming back on consecutive days gives bonus bond, and you get a note if the bunny got hungry while you were away.
-- **Settings** (gear button): sound, music and effects volume, vibration (Android), reduce motion, and battery saver.
+- **Settings** (gear button): bunny design (new or classic), sound, music and effects volume, vibration (Android), reduce motion, and battery saver.
 - Can be added to the home screen as an app (manifest and icons included).
 
-Needs (food, water, coat, joy) drift down slowly over time (much more gently while you are away), and progress is saved in the browser.
+Needs (food, water, coat, joy) drift down slowly over time, and progress is saved in the browser. While you are away they fall at 6% of the normal speed and never below 30, so a bunny left overnight comes back hungry and thirsty but never in crisis.
 
 ## Stack
 
@@ -32,21 +36,50 @@ Needs (food, water, coat, joy) drift down slowly over time (much more gently whi
 - React Three Fiber, Drei, @react-three/postprocessing (bloom, vignette, ACES tone mapping)
 - Zustand for game state
 - Web Audio API for all sound (procedural, no audio files)
+- Vitest and ESLint for checks; GitHub Actions deploys to GitHub Pages
 
 ## Code layout
 
-- `src/store.js`: needs, bond levels, tricks, toasts, persistence
+- `src/rules.js`: pure game rules (need decay, time away, bond levels, daily goals, visit streaks), unit tested
+- `src/store.js`: game state, toasts, saving and loading
 - `src/world.js`: per-frame shared state (bunny position, ball, commands)
 - `src/audio.js`: sound effects and ambient music box
-- `src/components/Bunny.jsx`: model, animation mixer, behaviour state machine, petting
+- `src/haptics.js`: short vibrations (Android only; iOS Safari has none)
+- `src/textures.js`: small procedural canvas textures
+- `src/bunnyModels.js`: the bunny designs and their fit values; only the chosen design loads before the game starts
+- `src/components/Bunny.jsx`: wires the player's bunny together from `src/components/bunny/`:
+  - `model.js`, `accessories.js`: materials, cheeks and outfits on a fresh copy of the model
+  - `behaviour.js`: behaviour state machine, eating, ball play, tricks, idle habits
+  - `touch.js`: petting zones, likes and dislikes, strokes and boops
+  - `expression.js`: per-frame head turns, eyes, ears, chewing, blush and coat
+  - `rig.js`: shared bone and angle helpers
+- `src/components/Friends.jsx`: the two garden bunny friends
+- `src/components/Plush.jsx`, `SittingPlushes.jsx`: the duck, Hello Kitty and Miffy plushes on the bed
 - `src/components/Toys.jsx`: ball physics, treats, bowls
 - `src/components/Particles.jsx`: pooled instanced hearts, sparkles, fur puffs, confetti
 - `src/components/Bedroom.jsx`, `Garden.jsx`: environments
-- `src/components/UI.jsx`, `src/index.css`: HUD
+- `src/components/UI.jsx`, `Icons.jsx`, `src/index.css`: HUD, panels and icons
+- `public/`: the two bunny models (`bunny.glb`, `bunny-classic.glb`), app icons and web manifest
+- `reference/`: reference photos used when modelling the plushes (not shipped)
+- Tests sit next to the code they cover (`*.test.js`)
 
 ## Development
 
 ```bash
 npm install
-npm run dev
+npm run dev      # local dev server
+npm test         # unit tests (Vitest)
+npm run lint     # ESLint
+npm run build    # production build
 ```
+
+Lint and tests run on every pull request (`.github/workflows/ci.yml`). Every push to `main` is linted, tested, built and deployed to GitHub Pages (`.github/workflows/deploy.yml`); if a check fails, the live site is left as it was.
+
+The build serves from `/bunnysimulator/` to match GitHub Pages. To serve from somewhere else, set `BASE_PATH`, e.g. `BASE_PATH=/ npm run build`.
+
+### Saved progress
+
+Progress is saved in the browser under `hannahsBunny.save` and settings under
+`hannahsBunny.settings`. Saves from before the rename (`goldenHourBunny.v2`, and the
+original `goldenHourBunny` format) are still read when no newer save exists, and are
+left untouched, so nobody loses their bunny.

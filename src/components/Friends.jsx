@@ -6,7 +6,7 @@ import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.j
 import { useGame } from '../store'
 import { world, clampToBounds } from '../world'
 import { fx } from './Particles'
-import { SCALE, rotateBoneInBunnyFrame } from './Bunny'
+import { SCALE, rotateBoneInBunnyFrame } from './bunny/rig'
 import { bunnyModel } from '../bunnyModels'
 
 // Two bunny friends that live in the garden. They keep the player's bunny
@@ -105,7 +105,7 @@ function Friend({ cfg }) {
   }, [gltf, cfg])
 
   const mixer = useMemo(() => new THREE.AnimationMixer(model), [model])
-  const poseBase = useMemo(() => ({}), [model])
+  const poseBase = useMemo(() => ({}), [model]) // eslint-disable-line react-hooks/exhaustive-deps
   const actions = useMemo(() => {
     const a = {}
     gltf.animations.forEach((clip) => { a[clip.name] = mixer.clipAction(clip) })

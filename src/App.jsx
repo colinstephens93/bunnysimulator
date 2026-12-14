@@ -15,6 +15,7 @@ import { useGame, isNightHour } from './store'
 import { world, setScene as setWorldScene, sendCommand, clampToBounds, startGesture } from './world'
 import { initAudio, setMuted as setAudioMuted, setVolumes, setAudioScene, sfx } from './audio'
 import { buzz } from './haptics'
+import { preloadBunnyModels } from './bunnyModels'
 
 const _v = new THREE.Vector3()
 
@@ -271,6 +272,14 @@ export default function App() {
       if (!document.hidden) useGame.getState().tick(1)
     }, 1000)
     return () => clearInterval(id)
+  }, [started])
+
+  // Once playing, fetch the other bunny designs in the background so that
+  // switching in Settings does not blank the scene while one downloads.
+  useEffect(() => {
+    if (!started) return
+    const id = setTimeout(() => preloadBunnyModels(), 4000)
+    return () => clearTimeout(id)
   }, [started])
 
   useEffect(() => {
