@@ -16,8 +16,11 @@ already exist. Improve their motion and timing rather than duplicating them.
 
 | Asset | Triangles | Skin joints | Clips | Textures | UVs | Morph targets |
 | --- | ---: | ---: | ---: | ---: | --- | ---: |
-| bunny.glb | 9,636 | 19 | 10 | 0 | None | 0 |
-| bunny-classic.glb | 1,388 | 19 | 10 | 0 | TEXCOORD_0 present | 0 |
+| bunny-lifelike.glb *(Phase 1 default)* | 11,368 | 19 | 10 | 5 | TEXCOORD_0 present | 6 |
+| bunny.glb *(legacy "Plush")* | 9,636 | 19 | 10 | 0 | None | 0 |
+| bunny-classic.glb *(legacy "Classic")* | 1,388 | 19 | 10 | 0 | TEXCOORD_0 present | 0 |
+
+*(Updated 2026-12-13: `bunny-lifelike.glb`, the morph-target expression adapter, visible 3D hand-feeding, WebGL context-loss recovery UI, and ErrorBoundary have been delivered in Phase 1. See `docs/development-progress.md` and `docs/development-roadmap.md` for ongoing Phase 2–7 tracking. Physical iPhone Safari validation remains pending hardware testing.)*
 
 Counts come from each GLB's JSON: indexed triangle primitives, skin joints,
 animation entries, textures, vertex attributes, and mesh weights/targets.

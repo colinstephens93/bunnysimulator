@@ -68,3 +68,11 @@
 - **Specialist Character-Art Ceiling:** While `bunny-lifelike.glb` is a major leap over `bunny.glb`, further photorealism (e.g., high-resolution hand-sculpted ZBrush/Blender fur groom baked to micro-strand maps + layered fine ear-rim fluff) remains an optional future upgrade cleanly supported by the editable `assets/blender/bunny-lifelike.blend` source.
 - **Next Development Phases (After User Review):** Phase 2 deep personality memory & favorite-food learning, Phase 3 brushing coat sheen & toy physics depth, Phase 5 progression/photo album, and Phase 6 physical iPhone quality profiling.
 
+---
+
+## Entry 3 — Documentation Sync & Merge to `main` (2026-12-13)
+
+- Updated `README.md`, `docs/bunny-quality-plan.md`, and `docs/development-progress.md` so all repository docs match the Phase 1 implementation (`bunny-lifelike.glb`, Lighting settings, morph-target animations, visible 3D hand-feeding, WebGL recovery UI, and 51 passing tests).
+- Merged `next-gen/phase-1-lifelike-bunny` (including PR #9's `codex/bunny-material-foundation` commits) into `main` per user authorization.
+
+
