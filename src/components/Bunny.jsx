@@ -15,7 +15,7 @@ import { applyExpression } from './bunny/expression'
 import Bubble from './bunny/Bubble'
 
 // Bones whose pose is adjusted procedurally on top of the animation clips.
-const OVERRIDDEN = ['Head', 'Ear_L', 'Ear_R', 'Jaw', 'Tail', 'Eye_L', 'Eye_R']
+const OVERRIDDEN = ['Chest', 'Head', 'Ear_L', 'Ear_R', 'Jaw', 'Tail', 'Eye_L', 'Eye_R']
 
 const _v = new THREE.Vector3()
 const _v2 = new THREE.Vector3()
@@ -23,14 +23,18 @@ const _v2 = new THREE.Vector3()
 // The player's bunny. This component wires things together; the parts live in
 // ./bunny/: model.js (materials, cheeks, accessories), behaviour.js (state
 // machine and actions), touch.js (petting zones and reactions) and
-// expression.js (per-frame face, ears and coat).
+// expression.js (per-frame face, ears, morph eyelids and coat).
 export default function Bunny() {
   const design = bunnyModel(useGame((s) => s.settings.bunnyModel))
   const gltf = useGLTF(design.url)
   const group = useRef()
   const body = useRef()
 
-  const { model, bones, furMats, blushMat, accessories } = useMemo(() => prepareBunny(gltf, design), [gltf, design])
+  const prepared = useMemo(() => prepareBunny(gltf, design), [gltf, design])
+  const { model, bones, furMats, blushMat, accessories, morphMesh, eyeHighlights, dispose } = prepared
+
+  // Dispose owned cloned materials & accessory geometries when switching designs or unmounting.
+  useEffect(() => () => dispose(), [dispose])
 
   const mixer = useMemo(() => new THREE.AnimationMixer(model), [model])
   // Clean animated pose of the overridden bones, captured each frame.
@@ -61,8 +65,11 @@ export default function Bunny() {
   }), [s, brain])
 
   useEffect(() => {
-    actions.IdleBlink_Eye_L?.play()
-    actions.IdleBlink_Eye_R?.play()
+    // Only run legacy eyeball-scaling blink clips on models without morph eyelids.
+    if (!morphMesh) {
+      actions.IdleBlink_Eye_L?.play()
+      actions.IdleBlink_Eye_R?.play()
+    }
     brain.play('Idle')
     const onFinished = (e) => { if (e.action === actions[s.clip]) s.clipDone = true }
     mixer.addEventListener('finished', onFinished)
@@ -70,7 +77,7 @@ export default function Bunny() {
       mixer.removeEventListener('finished', onFinished)
       mixer.stopAllAction()
     }
-  }, [mixer, actions, s, brain])
+  }, [mixer, actions, s, brain, morphMesh])
 
   // Reset behaviour when the scene changes.
   useEffect(() => useGame.subscribe((st, prev) => {
@@ -78,6 +85,7 @@ export default function Bunny() {
       s.state = 'idle'
       s.eat = null
       s.munch = 0
+      world.handTreat.active = false
       brain.play('Idle')
     }
   }), [s, brain])
@@ -131,7 +139,7 @@ export default function Bunny() {
       poseBase[name].s.copy(bone.scale)
     }
 
-    applyExpression({ s, g, now, dt, camera, grp, bones, blushMat, furMats })
+    applyExpression({ s, g, now, dt, camera, grp, bones, blushMat, furMats, morphMesh, eyeHighlights, design })
   })
 
   return (

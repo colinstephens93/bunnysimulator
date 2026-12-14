@@ -17,7 +17,16 @@ export const world = {
     yaw: 0,
     head: new THREE.Vector3(0, 0.45, 0.15),
     // What the main bunny is doing right now; companions react to this.
-    state: 'idle', clip: 'Idle', petting: false, upset: false, spinning: false
+    state: 'idle', clip: 'Idle', petting: false, upset: false, spinning: false,
+    hopY: 0
+  },
+  // Visible 3D treat held near the bunny's mouth while hand-feeding.
+  handTreat: {
+    active: false,
+    treat: 'carrot',
+    progress: 0, // 0 = full treat, 1 = fully nibbled away
+    pos: new THREE.Vector3(),
+    yaw: 0
   },
   ball: {
     active: false,

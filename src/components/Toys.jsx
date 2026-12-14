@@ -287,8 +287,11 @@ function Item({ item }) {
         }
       }
     }
-    ref.current.position.set(item.x, s.y + (item.kind === 'treat' && (item.treat || 'carrot') === 'carrot' ? 0.03 : 0), item.z)
-    ref.current.scale.setScalar(s.scale)
+    const biteScale = item.kind === 'treat' && item.biteProgress > 0
+      ? Math.max(0.05, 1 - Math.floor(item.biteProgress * 4) * 0.23 - (item.biteProgress * 4 % 1) * 0.08)
+      : 1
+    ref.current.position.set(item.x, s.y + (item.kind === 'treat' && (item.treat || 'carrot') === 'carrot' ? 0.03 * biteScale : 0), item.z)
+    ref.current.scale.setScalar(s.scale * biteScale)
     if (item.kind === 'treat') ref.current.rotation.y += dt * (item.landed ? 0 : 6)
   })
   return (
@@ -298,9 +301,48 @@ function Item({ item }) {
   )
 }
 
+// Visible 3D treat held right in front of the bunny's nose/mouth while hand-feeding,
+// shrinking bite-by-bite as the bunny nibbles it away!
+export function HandTreat() {
+  const ref = useRef()
+  const treatKind = useGame((s) => s.treatKind)
+  const smoothScale = useRef(0)
+
+  useFrame((_, rawDt) => {
+    const dt = Math.min(rawDt, 0.05)
+    const ht = world.handTreat
+    const g = ref.current
+    if (!g) return
+    if (!ht.active) {
+      smoothScale.current = 0
+      g.visible = false
+      return
+    }
+    g.visible = true
+    // Discrete satisfying bite steps (4 nibbles) smoothed gently
+    const bites = Math.floor(ht.progress * 4)
+    const targetScale = Math.max(0.05, 1 - bites * 0.24 - ((ht.progress * 4) % 1) * 0.05)
+    smoothScale.current = THREE.MathUtils.lerp(smoothScale.current || 0.2, targetScale, 1 - Math.exp(-14 * dt))
+    g.position.copy(ht.pos)
+    g.rotation.set(0.12, ht.yaw - Math.PI * 0.45, -0.22)
+    g.scale.setScalar(smoothScale.current * 1.1)
+  })
+
+  return (
+    <group ref={ref} visible={false}>
+      <TreatModel treat={treatKind} />
+    </group>
+  )
+}
+
 export function Items() {
   const items = useGame((s) => s.items)
-  return items.map((it) => <Item key={it.id} item={it} />)
+  return (
+    <>
+      {items.map((it) => <Item key={it.id} item={it} />)}
+      <HandTreat />
+    </>
+  )
 }
 
 // Place a bowl in front of the bunny.

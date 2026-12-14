@@ -139,7 +139,7 @@ export function createTouch(s, brain, bones, group) {
     s.nextIdleAct = s.now + 6
     if (g.tool === 'treat') {
       if (s.state !== 'eat') {
-        startEat({ kind: 'treat', treat: g.treatKind, hand: true })
+        startEat({ kind: 'treat', treat: g.treatKind, hand: true }, e.camera)
         sfx.pop()
       }
       return
@@ -155,6 +155,7 @@ export function createTouch(s, brain, bones, group) {
     s.moved = 0
     s.accum = 0
     s.speedAvg = 0
+    s.touchVelX = 0
     s.zone = classify(e.point)
     group.current.worldToLocal(s.touchLocal.copy(e.point))
   }
@@ -171,7 +172,9 @@ export function createTouch(s, brain, bones, group) {
     s.moved += d
     s.accum += d
     s.zone = classify(e.point)
+    const prevX = s.touchLocal.x
     group.current.worldToLocal(s.touchLocal.copy(e.point))
+    s.touchVelX = THREE.MathUtils.lerp(s.touchVelX || 0, (s.touchLocal.x - prevX) / dt, 0.4)
     const roughLimit = useGame.getState().tool === 'brush' ? ROUGH_SPEED * BRUSH_ROUGH_MULT : ROUGH_SPEED
     if (s.speedAvg > roughLimit && s.moved > 0.15) {
       s.speedAvg = 0
@@ -190,6 +193,11 @@ export function createTouch(s, brain, bones, group) {
     if (!s.petDown) return
     s.petDown = false
     world.petting = false
+    // Natural emotional beat after a warm petting session: linger, lift head & look fondly!
+    if (s.streak >= 4 && s.now > s.upsetUntil) {
+      s.postPetUntil = s.now + 1.35
+      s.postPetTiltSign = s.touchLocal.x >= 0 ? -1 : 1
+    }
     // A quick tap (not a stroke).
     if (s.moved < 0.03 && s.now - s.downAt < 0.35 && s.now > s.upsetUntil) {
       const zone = s.zone

@@ -8,14 +8,16 @@ import { world, clampToBounds } from '../world'
 import { fx } from './Particles'
 import { SCALE, rotateBoneInBunnyFrame } from './bunny/rig'
 import { bunnyModel } from '../bunnyModels'
+import { createFurMaterial } from './bunny/materials'
+import { setMorph, updateBlink } from './bunny/expression'
 
 // Two bunny friends that live in the garden. They keep the player's bunny
 // company and copy what it does: eat when it eats, sit when it sits, hop when
 // it binkies, wave back, come over when it is being petted or gets upset.
 
 const FRIENDS = [
-  { id: 'biscuit', name: 'Biscuit', fur: '#a7a7b3', light: '#e4e2ea', angle: 2.3, dist: 0.95, delay: 0.5 },
-  { id: 'cocoa', name: 'Cocoa', fur: '#7a5238', light: '#d8b998', angle: -2.2, dist: 1.1, delay: 1.1 }
+  { id: 'biscuit', name: 'Biscuit', fur: '#a7a7b3', light: '#e4e2ea', texturedTint: '#d0d2dc', angle: 2.3, dist: 0.95, delay: 0.5 },
+  { id: 'cocoa', name: 'Cocoa', fur: '#7a5238', light: '#d8b998', texturedTint: '#a8846a', angle: -2.2, dist: 1.1, delay: 1.1 }
 ]
 
 const OVERRIDDEN = ['Head', 'Ear_L', 'Ear_R', 'Jaw']
@@ -70,39 +72,45 @@ export default function Friends() {
 }
 
 function Friend({ cfg }) {
-  const gltf = useGLTF(bunnyModel(useGame((s) => s.settings.bunnyModel)).url)
+  const design = bunnyModel(useGame((s) => s.settings.bunnyModel))
+  const gltf = useGLTF(design.url)
   const group = useRef()
   const lowPower = useGame((s) => s.settings.lowPower)
 
-  const { model, bones } = useMemo(() => {
+  const { model, bones, morphMesh, dispose } = useMemo(() => {
     const model = skeletonClone(gltf.scene)
     model.rotation.y = Math.PI // the GLB faces -Z
     const bones = {}
+    const owned = []
+    let morphMesh = null
     model.traverse((o) => {
       if (o.isBone) bones[o.name] = o
       if (o.isMesh) {
-        o.castShadow = true
-        o.receiveShadow = true
+        o.castShadow = o.material?.name !== 'Whiskers' && o.material?.name !== 'Fur_Tufts'
+        o.receiveShadow = o.material?.name !== 'Whiskers' && o.material?.name !== 'Fur_Tufts'
+        if (o.morphTargetDictionary && o.morphTargetInfluences && !morphMesh) morphMesh = o
         const list = Array.isArray(o.material) ? o.material : [o.material]
         const next = list.map((m) => {
           if (m.name.startsWith('Fur')) {
-            return new THREE.MeshPhysicalMaterial({
-              name: m.name,
-              color: new THREE.Color(m.name === 'Fur_Cream' ? cfg.fur : cfg.light),
-              roughness: 0.9,
-              sheen: 1,
-              sheenRoughness: 0.5,
-              sheenColor: new THREE.Color('#fff3df'),
-              side: THREE.DoubleSide
+            const legacy = design.legacyFur === true
+            const mat = createFurMaterial(m, {
+              legacy,
+              color: legacy ? (m.name === 'Fur_Cream' ? cfg.fur : cfg.light) : cfg.texturedTint
             })
+            owned.push(mat)
+            return mat
           }
-          return m.clone()
+          const c = m.clone()
+          owned.push(c)
+          return c
         })
         o.material = Array.isArray(o.material) ? next : next[0]
       }
     })
-    return { model, bones }
-  }, [gltf, cfg])
+    return { model, bones, morphMesh, dispose: () => owned.forEach((m) => m.dispose?.()) }
+  }, [gltf, cfg, design])
+
+  useEffect(() => () => dispose(), [dispose])
 
   const mixer = useMemo(() => new THREE.AnimationMixer(model), [model])
   const poseBase = useMemo(() => ({}), [model]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -128,6 +136,7 @@ function Friend({ cfg }) {
       holdUntil: 0, lookUntil: 0, lookTarget: new THREE.Vector3(), look: { yaw: 0, pitch: 0 },
       spin: 0, spinSpeed: 0, eatPitch: 0, munch: 0, nextMunch: 0,
       earTwitch: [0, 0], nextEarTwitch: 1 + Math.random() * 3,
+      blinkPhase: 0, blinkDur: 0.21, blinkDoubleLeft: 0, nextBlink: 1.5 + Math.random() * 3,
       seen: {}, pending: [], lastReact: -10, petSince: 0, nodded: false,
       now: 0
     }
@@ -154,8 +163,10 @@ function Friend({ cfg }) {
 
   useEffect(() => {
     const s = st.current
-    actions.IdleBlink_Eye_L?.play()
-    actions.IdleBlink_Eye_R?.play()
+    if (!morphMesh) {
+      actions.IdleBlink_Eye_L?.play()
+      actions.IdleBlink_Eye_R?.play()
+    }
     play('Idle')
     if (actions.Idle) actions.Idle.time = Math.random() * 3 // so the bunnies don't breathe in unison
     const onFinished = (e) => { if (e.action === actions[s.clip]) s.clipDone = true }
@@ -486,6 +497,14 @@ function Friend({ cfg }) {
       const chew = s.munch ? Math.abs(Math.sin(now * 14)) * 0.22 : 0
       _e.set(chew + wiggle, 0, 0, 'XYZ')
       rotateBoneInBunnyFrame(bones.Jaw, gq, _e)
+    }
+
+    if (morphMesh) {
+      const blinkAmt = updateBlink(s, now, dt, false, false)
+      setMorph(morphMesh, 'Blink_L', blinkAmt)
+      setMorph(morphMesh, 'Blink_R', blinkAmt)
+      setMorph(morphMesh, 'Nose_Twitch', Math.sin(now * 0.9 + cfg.angle) > 0.1 ? (0.5 + 0.5 * Math.sin(now * 21 + cfg.angle)) * 0.5 : 0)
+      setMorph(morphMesh, 'Mouth_Chew', s.munch ? Math.abs(Math.sin(now * 14)) * 0.8 : 0)
     }
   })
 
