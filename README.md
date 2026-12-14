@@ -35,10 +35,17 @@ Needs (food, water, coat, joy) drift down slowly over time (much more gently whi
 
 ## Code layout
 
-- `src/store.js`: needs, bond levels, tricks, toasts, persistence
+- `src/rules.js`: pure game rules (need decay, time away, bond levels, daily goals, visit streaks), unit tested
+- `src/store.js`: game state, toasts, saving and loading
 - `src/world.js`: per-frame shared state (bunny position, ball, commands)
 - `src/audio.js`: sound effects and ambient music box
-- `src/components/Bunny.jsx`: model, animation mixer, behaviour state machine, petting
+- `src/bunnyModels.js`: the bunny designs and their fit values; only the chosen design loads before the game starts
+- `src/components/Bunny.jsx`: wires the player's bunny together from `src/components/bunny/`:
+  - `model.js`, `accessories.js`: materials, cheeks and outfits on a fresh copy of the model
+  - `behaviour.js`: behaviour state machine, eating, ball play, tricks, idle habits
+  - `touch.js`: petting zones, likes and dislikes, strokes and boops
+  - `expression.js`: per-frame head turns, eyes, ears, chewing, blush and coat
+  - `rig.js`: shared bone and angle helpers
 - `src/components/Toys.jsx`: ball physics, treats, bowls
 - `src/components/Particles.jsx`: pooled instanced hearts, sparkles, fur puffs, confetti
 - `src/components/Bedroom.jsx`, `Garden.jsx`: environments
@@ -48,5 +55,17 @@ Needs (food, water, coat, joy) drift down slowly over time (much more gently whi
 
 ```bash
 npm install
-npm run dev
+npm run dev      # local dev server
+npm test         # unit tests (Vitest)
+npm run lint     # ESLint
+npm run build    # production build
 ```
+
+Lint and tests run on every pull request, and before each deploy to GitHub Pages.
+
+### Saved progress
+
+Progress is saved in the browser under `hannahsBunny.save` and settings under
+`hannahsBunny.settings`. Saves from before the rename (`goldenHourBunny.v2`, and the
+original `goldenHourBunny` format) are still read when no newer save exists, and are
+left untouched, so nobody loses their bunny.

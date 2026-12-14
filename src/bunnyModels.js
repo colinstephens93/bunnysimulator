@@ -1,3 +1,5 @@
+import { useGLTF } from '@react-three/drei'
+
 // The bunny designs the player can choose between (Settings > Bunny design).
 // Both share the same skeleton, animation clips and material names; they only
 // differ in shape, so the hard-coded fit values for things that sit on the body
@@ -31,4 +33,11 @@ export const DEFAULT_BUNNY_MODEL = 'new'
 
 export function bunnyModel(key) {
   return BUNNY_MODELS[key] || BUNNY_MODELS[DEFAULT_BUNNY_MODEL]
+}
+
+// Start downloading designs ahead of time. Only the chosen design is fetched
+// before the game starts; the others are fetched quietly afterwards so that
+// switching designs in Settings is instant.
+export function preloadBunnyModels(keys = Object.keys(BUNNY_MODELS)) {
+  for (const key of keys) useGLTF.preload(bunnyModel(key).url)
 }
