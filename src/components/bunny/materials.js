@@ -13,7 +13,8 @@ export function createFurMaterial(source, { legacy = false, color } = {}) {
   }
 
   // Only the bundled, untextured designs opt into the original plush styling.
-  // New assets default to their authored appearance.
+  // New textured assets preserve their authored PBR appearance, with alpha-tested
+  // silhouette fur tufts kept Early-Z friendly (alphaTest + depthWrite) for iOS TBDR.
   if (legacy) {
     if (source.name === 'Fur_Cream') material.color.lerp(new THREE.Color(0.95, 0.72, 0.45), 0.25)
     material.roughness = 0.9
@@ -22,6 +23,11 @@ export function createFurMaterial(source, { legacy = false, color } = {}) {
       material.sheenRoughness = 0.5
       material.sheenColor.set('#fff3df')
     }
+  } else if (source.name === 'Fur_Tufts') {
+    material.transparent = false
+    material.alphaTest = Math.max(material.alphaTest || 0, 0.34)
+    material.depthWrite = true
+    material.side = THREE.DoubleSide
   }
   if (color !== undefined) material.color.set(color)
   material.userData.base = material.color.clone()

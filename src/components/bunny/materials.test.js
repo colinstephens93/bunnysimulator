@@ -52,4 +52,14 @@ describe('fur asset materials', () => {
     expect(player.color.equals(friend.color)).toBe(false)
     expect(source.color.getHexString()).toBe('eee0cc')
   })
+
+  it('enforces Early-Z alphaTest and depthWrite on silhouette Fur_Tufts cards', () => {
+    const source = new THREE.MeshStandardMaterial({ transparent: true, alphaTest: 0, depthWrite: false })
+    source.name = 'Fur_Tufts'
+    const tufts = createFurMaterial(source)
+    expect(tufts.transparent).toBe(false)
+    expect(tufts.alphaTest).toBeGreaterThanOrEqual(0.34)
+    expect(tufts.depthWrite).toBe(true)
+    expect(tufts.side).toBe(THREE.DoubleSide)
+  })
 })
