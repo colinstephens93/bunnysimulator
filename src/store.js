@@ -47,7 +47,7 @@ export const isNightHour = (d = new Date()) => nightAt(d)
 const SETTINGS_KEY = 'hannahsBunny.settings'
 const prefersReducedMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 function loadSettings() {
-  const def = { muted: false, music: 0.7, sfx: 0.8, haptics: true, reduceMotion: prefersReducedMotion, lowPower: false, bunnyModel: 'new' }
+  const def = { muted: false, music: 0.7, sfx: 0.8, haptics: true, reduceMotion: prefersReducedMotion, lowPower: false, bunnyModel: 'lifelike', lighting: 'auto' }
   try { return { ...def, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') } } catch (e) { return def }
 }
 

@@ -1,6 +1,6 @@
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { Component, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree, addAfterEffect } from '@react-three/fiber'
-import { OrbitControls, Environment, Lightformer, ContactShadows, useProgress } from '@react-three/drei'
+import { OrbitControls, Environment, Lightformer, useProgress } from '@react-three/drei'
 import { EffectComposer, Bloom, Vignette, ToneMapping } from '@react-three/postprocessing'
 import { ToneMappingMode } from 'postprocessing'
 import * as THREE from 'three'
@@ -13,11 +13,35 @@ import { Ball, Items, throwBall, dropTreat, flingBall, kickBall } from './compon
 import UI from './components/UI'
 import { useGame, isNightHour } from './store'
 import { world, setScene as setWorldScene, sendCommand, clampToBounds, startGesture } from './world'
-import { initAudio, setMuted as setAudioMuted, setVolumes, setAudioScene, sfx } from './audio'
+import { initAudio, setMuted as setAudioMuted, setVolumes, setAudioScene, setAudioHidden, sfx } from './audio'
 import { buzz } from './haptics'
 import { preloadBunnyModels } from './bunnyModels'
 
 const _v = new THREE.Vector3()
+
+class SceneErrorBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { error: null }
+  }
+  static getDerivedStateFromError(error) {
+    return { error }
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="start">
+          <div className="start-card">
+            <h1>Oops, the bunny wandered off</h1>
+            <p>Something went wrong while loading the 3D scene.</p>
+            <button className="start-btn" onClick={() => window.location.reload()}>Reload</button>
+          </div>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
 
 // Keeps the orbit target gently following the bunny, and freezes orbiting
 // while the player is stroking it.
@@ -32,7 +56,7 @@ function CameraRig() {
 
   useEffect(() => {
     const portrait = size.width < size.height
-    camera.fov = portrait ? 62 : 42
+    camera.fov = portrait ? 58 : 40
     camera.updateProjectionMatrix()
   }, [size, camera])
 
@@ -46,28 +70,63 @@ function CameraRig() {
       reset.current = 0.9
     }
     if (reset.current > 0) {
-      // Glide back to the default framing in front of the bunny.
       reset.current -= dt
       const portrait = size.width < size.height
-      _v.set(bun.x * 0.75, 1.05, bun.z * 0.75 + (portrait ? 2.6 : 2.2))
+      _v.set(bun.x * 0.75, 0.92, bun.z * 0.75 + (portrait ? 2.3 : 1.95))
       camera.position.lerp(_v, 1 - Math.exp(-6 * dt))
     }
-    _v.set(bun.x * 0.75, 0.3, bun.z * 0.75).sub(controls.target).multiplyScalar(1 - Math.exp(-2.5 * Math.min(dt, 0.05)))
+    _v.set(bun.x * 0.75, 0.28, bun.z * 0.75).sub(controls.target).multiplyScalar(1 - Math.exp(-2.5 * Math.min(dt, 0.05)))
     controls.target.add(_v)
     camera.position.add(_v)
   })
   return null
 }
 
+// Clean, zero-RTT soft contact shadow directly under the bunny. Replaces Drei
+// <ContactShadows> which caused a dark square/ring artifact and per-frame RTT cost.
 function BunnyShadow() {
-  const ref = useRef()
+  const mesh = useRef()
+  const mat = useRef()
+  const tex = useMemo(() => {
+    const c = document.createElement('canvas')
+    c.width = c.height = 128
+    const ctx = c.getContext('2d')
+    const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 60)
+    grad.addColorStop(0, 'rgba(54, 28, 14, 0.44)')
+    grad.addColorStop(0.55, 'rgba(54, 28, 14, 0.20)')
+    grad.addColorStop(1, 'rgba(54, 28, 14, 0)')
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, 128, 128)
+    const t = new THREE.CanvasTexture(c)
+    t.needsUpdate = true
+    return t
+  }, [])
+
+  useEffect(() => () => tex.dispose(), [tex])
+
   useFrame(() => {
-    ref.current.position.set(world.bunny.pos.x, 0.004, world.bunny.pos.z)
+    if (!mesh.current || !mat.current) return
+    const bun = world.bunny
+    const lift = THREE.MathUtils.clamp(bun.hopY || 0, 0, 0.4)
+    mesh.current.position.set(bun.pos.x, 0.0025, bun.pos.z)
+    mesh.current.rotation.z = -bun.yaw
+    const s = 1 + lift * 0.85
+    mesh.current.scale.set(0.52 * s, 0.64 * s, 1)
+    mat.current.opacity = Math.max(0.18, 0.92 - lift * 1.9)
   })
+
   return (
-    <group ref={ref}>
-      <ContactShadows scale={1.1} far={0.7} resolution={256} blur={2.2} opacity={0.55} color="#3a2010" />
-    </group>
+    <mesh ref={mesh} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}>
+      <planeGeometry args={[1, 1]} />
+      <meshBasicMaterial
+        ref={mat}
+        map={tex}
+        transparent
+        depthWrite={false}
+        polygonOffset
+        polygonOffsetFactor={-1}
+      />
+    </mesh>
   )
 }
 
@@ -97,9 +156,6 @@ function GestureHandler() {
   const camera = useThree((s) => s.camera)
   const gl = useThree((s) => s.gl)
   useEffect(() => {
-    // With the ball tool, a swipe anywhere flings the ball. This runs in the
-    // capture phase, before OrbitControls and before 3D object handlers (which
-    // may refine the gesture with a ground point, or cancel it on the bunny).
     const down = (e) => {
       if (useGame.getState().tool !== 'toy') return
       world.gesture = { x: e.clientX, y: e.clientY, t: performance.now(), point: null, onBall: false }
@@ -121,7 +177,6 @@ function GestureHandler() {
         else if (g.point && tool === 'treat') dropTreat(g.point)
         else if (g.point && tool === 'toy') throwBall(g.point)
         else if (g.point) {
-          // Double-tap the ground to call the bunny over to that spot.
           const now = performance.now()
           const last = world.lastTap
           if (last && now - last.t < 380 && last.point.distanceTo(g.point) < 0.4) {
@@ -138,7 +193,6 @@ function GestureHandler() {
         return
       }
       if ((tool === 'toy' || g.onBall) && dist > 25) {
-        // Convert the screen swipe into a direction on the ground.
         camera.getWorldDirection(_fwd).setY(0).normalize()
         _right.crossVectors(_fwd, camera.up).normalize()
         const dir = _right.multiplyScalar(dx).addScaledVector(_fwd, -dy).normalize()
@@ -174,29 +228,28 @@ function PhotoCapture() {
   return null
 }
 
-function Scene() {
+function Scene({ effectiveNight }) {
   const scene = useGame((s) => s.scene)
-  const night = useGame((s) => s.night) && scene === 'bedroom'
-  const lowPower = useGame((s) => s.settings.lowPower)
   const model = useGame((s) => s.settings.bunnyModel)
-  const k = night ? 0.35 : 1
+  const k = effectiveNight ? 0.42 : 1
   return (
     <>
-      {scene === 'bedroom' ? <Bedroom /> : <Garden />}
-      <Environment resolution={128} frames={1} key={night ? 'night' : 'day'}>
-        <Lightformer form="rect" intensity={2.2 * k} color={night ? '#9fa8ff' : '#ffc58f'} position={[0, 2, -5]} scale={[8, 3, 1]} />
-        <Lightformer form="circle" intensity={1.6 * k} color="#fff1e0" position={[3, 3, 4]} scale={3} />
-        <Lightformer form="rect" intensity={0.8} color="#ffc9d6" position={[-5, 1, 1]} rotation-y={Math.PI / 2} scale={[5, 2, 1]} />
-        <Lightformer form="rect" intensity={0.5 * k} color="#fff" position={[0, 6, 0]} rotation-x={Math.PI / 2} scale={[6, 6, 1]} />
+      {scene === 'bedroom' ? <Bedroom night={effectiveNight} /> : <Garden />}
+      {/* Warm window & key catchlight environment for realistic fur sheen & sparkling eyes */}
+      <Environment resolution={128} frames={1} key={effectiveNight ? 'night' : 'day'}>
+        <Lightformer form="rect" intensity={2.4 * k} color={effectiveNight ? '#a9b5ff' : '#ffd0a0'} position={[0, 2.2, -4.5]} scale={[7, 3, 1]} />
+        <Lightformer form="circle" intensity={2.2 * k} color="#fff6ea" position={[2.2, 2.4, 3.8]} scale={2.4} />
+        <Lightformer form="rect" intensity={1.1 * k} color="#ffdcc8" position={[-4.2, 1.4, 1.6]} rotation-y={Math.PI / 2} scale={[4, 2, 1]} />
+        <Lightformer form="rect" intensity={0.6 * k} color="#fff8f0" position={[0, 5.5, 0]} rotation-x={Math.PI / 2} scale={[6, 6, 1]} />
       </Environment>
       <PhotoCapture />
-      <Bunny key={model} />
-      {scene === 'garden' && <Friends key={model} />}
+      <Bunny key={`bunny-${model}`} />
+      {scene === 'garden' && <Friends key={`friends-${model}`} />}
       <Items />
       <Ball />
       <Particles />
       <PlaySurface scene={scene} />
-      {!lowPower && <BunnyShadow />}
+      <BunnyShadow />
       <GestureHandler />
     </>
   )
@@ -219,7 +272,7 @@ function StartScreen({ onStart }) {
       <div className="start-card">
         <div className="start-sun" />
         <h1>Hannah&rsquo;s Bunny Simulator</h1>
-        <p>{firstVisit ? 'A sleepy little bunny is waiting for a friend. What will you call them?' : `${name} missed you.`}</p>
+        <p>{firstVisit ? 'A cozy little bunny is waiting for a friend. What will you call them?' : `${name} missed you.`}</p>
         {firstVisit && (
           <input
             className="start-name"
@@ -239,8 +292,7 @@ function StartScreen({ onStart }) {
   )
 }
 
-// Greeting messages when coming back: visit streaks, what changed while away.
-function welcome() {
+function welcome(effectiveNight) {
   const g = useGame.getState()
   const w = g.welcome
   const msgs = []
@@ -255,17 +307,18 @@ function welcome() {
       msgs.push([`${g.name} got a bit ${w.hungry ? 'hungry' : 'thirsty'} while you were away`])
     }
   }
-  if (g.night && g.scene === 'bedroom') msgs.push([`It's late. ${g.name} is feeling sleepy`])
+  if (effectiveNight && g.scene === 'bedroom') msgs.push([`It's late. ${g.name} is feeling sleepy`])
   msgs.forEach(([text, kind], i) => setTimeout(() => useGame.getState().toast(text, kind), 900 + i * 2200))
 }
 
 export default function App() {
   const [started, setStarted] = useState(false)
+  const [contextLost, setContextLost] = useState(false)
   const scene = useGame((s) => s.scene)
   const settings = useGame((s) => s.settings)
-  const night = useGame((s) => s.night) && scene === 'bedroom'
+  const nightClock = useGame((s) => s.night)
+  const effectiveNight = (settings.lighting === 'night' || (settings.lighting === 'auto' && nightClock)) && scene === 'bedroom'
 
-  // Needs tick once a second (paused while the tab is hidden).
   useEffect(() => {
     if (!started) return
     const id = setInterval(() => {
@@ -274,8 +327,12 @@ export default function App() {
     return () => clearInterval(id)
   }, [started])
 
-  // Once playing, fetch the other bunny designs in the background so that
-  // switching in Settings does not blank the scene while one downloads.
+  useEffect(() => {
+    const onVis = () => setAudioHidden(document.hidden)
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [])
+
   useEffect(() => {
     if (!started) return
     const id = setTimeout(() => preloadBunnyModels(), 4000)
@@ -294,7 +351,6 @@ export default function App() {
     document.body.classList.toggle('reduce-motion', settings.reduceMotion)
   }, [settings.reduceMotion])
 
-  // Day/night follows the real clock.
   useEffect(() => {
     const id = setInterval(() => useGame.getState().setNight(isNightHour()), 60000)
     return () => clearInterval(id)
@@ -305,7 +361,6 @@ export default function App() {
     setAudioScene(scene)
   }, [scene])
 
-  // Celebrate bond level-ups and completed daily goals.
   useEffect(() => useGame.subscribe((s, prev) => {
     if ((s.levelUp && s.levelUp !== prev.levelUp) || s.celebrate !== prev.celebrate) {
       sfx.levelUp()
@@ -318,28 +373,38 @@ export default function App() {
     initAudio()
     world.started = true
     setStarted(true)
-    welcome()
+    welcome(effectiveNight)
   }
 
   return (
-    <>
+    <SceneErrorBoundary>
       <Canvas
         key={settings.lowPower ? 'low' : 'high'}
         shadows={!settings.lowPower}
         dpr={settings.lowPower ? 1 : [1, 2]}
-        camera={{ position: [0, 1.05, 2.35], fov: 42, near: 0.05, far: 120 }}
-        gl={{ antialias: false, powerPreference: 'high-performance' }}
+        camera={{ position: [0, 0.92, 2.0], fov: 40, near: 0.05, far: 120 }}
+        gl={{ antialias: true, powerPreference: 'high-performance' }}
+        onCreated={({ gl }) => {
+          const el = gl.domElement
+          el.addEventListener('webglcontextlost', (e) => {
+            e.preventDefault()
+            setContextLost(true)
+          })
+          el.addEventListener('webglcontextrestored', () => {
+            setContextLost(false)
+          })
+        }}
       >
-        <color attach="background" args={[scene === 'bedroom' ? (night ? '#120c18' : '#2b1a12') : '#ffd9b0']} />
+        <color attach="background" args={[scene === 'bedroom' ? (effectiveNight ? '#120c18' : '#2b1a12') : '#ffd9b0']} />
         <Suspense fallback={null}>
-          <Scene />
+          <Scene effectiveNight={effectiveNight} />
         </Suspense>
         <OrbitControls
           makeDefault
           enablePan={false}
-          target={[0, 0.3, 0.15]}
-          minDistance={1.1}
-          maxDistance={4.2}
+          target={[0, 0.28, 0.15]}
+          minDistance={0.85}
+          maxDistance={4.0}
           minPolarAngle={Math.PI / 5}
           maxPolarAngle={Math.PI / 2.15}
           enableDamping
@@ -348,14 +413,23 @@ export default function App() {
         />
         <CameraRig />
         {!settings.lowPower && (
-          <EffectComposer multisampling={4}>
-            <Bloom mipmapBlur intensity={night ? 0.9 : 0.6} luminanceThreshold={0.85} luminanceSmoothing={0.25} />
-            <Vignette offset={0.25} darkness={night ? 0.7 : 0.55} />
+          <EffectComposer multisampling={0}>
+            <Bloom mipmapBlur intensity={effectiveNight ? 0.55 : 0.36} luminanceThreshold={0.92} luminanceSmoothing={0.28} />
+            <Vignette offset={0.28} darkness={effectiveNight ? 0.62 : 0.42} />
             <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
           </EffectComposer>
         )}
       </Canvas>
+      {contextLost && (
+        <div className="start">
+          <div className="start-card">
+            <h1>Waking graphics back up&hellip;</h1>
+            <p>Your browser paused the 3D view while in the background.</p>
+            <button className="start-btn" onClick={() => window.location.reload()}>Resume</button>
+          </div>
+        </div>
+      )}
       {started ? <UI /> : <StartScreen onStart={start} />}
-    </>
+    </SceneErrorBoundary>
   )
 }

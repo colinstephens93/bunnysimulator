@@ -16,6 +16,7 @@ let musicTimer = null
 let birdTimer = null
 let windNode = null
 let windGain = null
+let isHidden = false
 
 const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24]
 const midi = (n) => 440 * Math.pow(2, (n - 69) / 12)
@@ -84,9 +85,22 @@ export function setVolumes(music, effects) {
   sfxBus.gain.setTargetAtTime(0.85 * effects, ctx.currentTime, 0.05)
 }
 
+export function setAudioHidden(hidden) {
+  isHidden = hidden
+  if (!ctx) return
+  if (hidden) {
+    clearTimeout(musicTimer)
+    clearTimeout(birdTimer)
+    if (ctx.state === 'running') ctx.suspend().catch(() => {})
+  } else {
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+    startAmbience()
+  }
+}
+
 export function setAudioScene(s) {
   scene = s
-  if (ctx) startAmbience()
+  if (ctx && !isHidden) startAmbience()
 }
 
 // ---------- primitives ----------
@@ -229,6 +243,7 @@ function startAmbience() {
   clearTimeout(birdTimer)
   let step = 0
   const playMusic = () => {
+    if (isHidden) return
     const chord = CHORDS[Math.floor(step / 8) % CHORDS.length]
     const note = chord[Math.floor(Math.random() * chord.length)] + (Math.random() < 0.6 ? 12 : 24)
     bell(midi(note), { vol: 0.12, dur: 2.2, bus: musicBus })

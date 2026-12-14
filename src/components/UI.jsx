@@ -252,6 +252,7 @@ function SettingsPanel({ onClose }) {
         <button className="panel-close" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button>
       </div>
       <Choice label="Bunny design" options={Object.entries(BUNNY_MODELS).map(([id, m]) => [id, m.label])} value={st.bunnyModel} onChange={(v) => set('bunnyModel', v)} />
+      <Choice label="Bedroom lighting" options={[['auto', 'Auto'], ['day', 'Day'], ['night', 'Night']]} value={st.lighting || 'auto'} onChange={(v) => set('lighting', v)} />
       <Toggle label="Sound" value={!st.muted} onChange={(v) => set('muted', !v)} />
       <Slider label="Music" value={st.music} disabled={st.muted} onChange={(v) => set('music', v)} />
       <Slider label="Effects" value={st.sfx} disabled={st.muted} onChange={(v) => set('sfx', v)} />

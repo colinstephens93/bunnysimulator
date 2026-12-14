@@ -13,25 +13,23 @@ function Curtain({ x, flip = 1 }) {
   const ref = useRef()
   const geo = useMemo(() => {
     const g = new THREE.PlaneGeometry(0.75, 2.5, 24, 1)
-    g.userData.base = g.attributes.position.array.slice()
+    const pos = g.attributes.position
+    for (let i = 0; i < pos.count; i++) {
+      pos.setZ(i, Math.sin(pos.getX(i) * 22) * 0.045)
+    }
+    g.computeVertexNormals()
     return g
   }, [])
+  // Gentle breeze sway via cheap transform rotation instead of per-frame CPU normal rebuild!
   useFrame(({ clock }) => {
-    const pos = geo.attributes.position
-    const base = geo.userData.base
+    if (!ref.current) return
     const t = clock.elapsedTime
-    for (let i = 0; i < pos.count; i++) {
-      const bx = base[i * 3]
-      const by = base[i * 3 + 1]
-      const sway = (1 - (by + 1.25) / 2.5) * Math.sin(t * 0.8 + bx * 3) * 0.03
-      pos.setZ(i, Math.sin(bx * 22) * 0.04 + sway)
-    }
-    pos.needsUpdate = true
-    geo.computeVertexNormals()
+    ref.current.rotation.z = Math.sin(t * 0.75 + x) * 0.025
+    ref.current.rotation.y = Math.sin(t * 0.55 + x * 0.5) * 0.035
   })
   return (
     <mesh ref={ref} geometry={geo} position={[x, 1.55, -1.82]} scale={[flip, 1, 1]}>
-      <meshStandardMaterial color="#fff1e4" roughness={0.9} transparent opacity={0.82} side={THREE.DoubleSide} emissive="#ffb98a" emissiveIntensity={0.25} />
+      <meshStandardMaterial color="#fff1e4" roughness={0.9} transparent opacity={0.82} side={THREE.DoubleSide} emissive="#ffb98a" emissiveIntensity={0.22} />
     </mesh>
   )
 }
@@ -122,13 +120,14 @@ function Frame({ position, color, inner }) {
   )
 }
 
-export default function Bedroom() {
+export default function Bedroom({ night: nightProp }) {
   const quilt = useMemo(quiltTexture, [])
   const knit = useMemo(knitTexture, [])
   const wood = useMemo(woodTexture, [])
   const rug = useMemo(rugTexture, [])
   const plaster = useMemo(plasterTexture, [])
-  const night = useGame((st) => st.night)
+  const storeNight = useGame((st) => st.night)
+  const night = nightProp !== undefined ? nightProp : storeNight
   const daySky = useMemo(skyTexture, [])
   const nightSky = useMemo(nightSkyTexture, [])
   const sky = night ? nightSky : daySky
@@ -136,25 +135,28 @@ export default function Bedroom() {
 
   return (
     <group>
-      <fog attach="fog" args={[night ? '#15101f' : '#4a2c1e', 7, 15]} />
-      <hemisphereLight args={night ? ['#7d80c0', '#2a1e2a', 0.5] : ['#ffd9b5', '#6e4a3a', 0.75]} />
+      <fog attach="fog" args={[night ? '#15101f' : '#4f3324', 8, 17]} />
+      <hemisphereLight args={night ? ['#868fd0', '#332433', 0.65] : ['#ffe3c6', '#7b5846', 0.88]} />
+      {/* Warm golden-hour window key + fur-rim backlight */}
       <directionalLight
-        position={[-2.5, 4.5, -4.5]}
-        intensity={night ? 1.1 : 3.2}
-        color={night ? '#a9b8ff' : '#ffb46e'}
+        position={[-2.2, 4.2, -3.8]}
+        intensity={night ? 1.15 : 2.85}
+        color={night ? '#b2c0ff' : '#ffc082'}
         castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.02}
-        shadow-camera-left={-3.5}
-        shadow-camera-right={3.5}
-        shadow-camera-top={3.5}
-        shadow-camera-bottom={-3.5}
+        shadow-mapSize={[1024, 1024]}
+        shadow-bias={-0.0005}
+        shadow-normalBias={0.025}
+        shadow-camera-left={-3.2}
+        shadow-camera-right={3.2}
+        shadow-camera-top={3.2}
+        shadow-camera-bottom={-3.2}
         shadow-camera-near={1}
-        shadow-camera-far={14}
+        shadow-camera-far={13}
       />
-      <directionalLight position={[2, 3, 5]} intensity={night ? 0.35 : 0.9} color={night ? '#c4c8ff' : '#ffe6d0'} />
-      <pointLight position={[2.45, 0.75, -1.25]} intensity={night ? 5 : 2.2} distance={night ? 6 : 4} decay={2} color="#ffb26b" />
+      {/* Soft front-side warm fill illuminating the bunny's face, eyes & directional fur */}
+      <directionalLight position={[1.8, 2.6, 4.2]} intensity={night ? 0.65 : 1.35} color={night ? '#d8dcff' : '#fff0df'} />
+      <directionalLight position={[-2.4, 1.8, 2.6]} intensity={night ? 0.3 : 0.45} color={night ? '#a8b8ff' : '#ffe6d4'} />
+      <pointLight position={[2.45, 0.75, -1.25]} intensity={night ? 4.5 : 2.0} distance={night ? 6 : 4.5} decay={2} color="#ffb673" />
 
       {/* Room shell */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, FLOOR_Y, 0]} receiveShadow>
@@ -165,13 +167,17 @@ export default function Bedroom() {
         <planeGeometry args={[12, 4.6]} />
         <meshStandardMaterial map={plaster} roughness={0.95} />
       </mesh>
-      <mesh position={[-4.2, 1.5, 1]} rotation={[0, Math.PI / 2, 0]} receiveShadow>
-        <planeGeometry args={[7, 4.6]} />
+      <mesh position={[-4.2, 1.5, 1.5]} rotation={[0, Math.PI / 2, 0]} receiveShadow>
+        <planeGeometry args={[11, 4.6]} />
         <meshStandardMaterial map={plaster} color="#f0d6c0" roughness={0.95} />
       </mesh>
-      <mesh position={[4.2, 1.5, 1]} rotation={[0, -Math.PI / 2, 0]} receiveShadow>
-        <planeGeometry args={[7, 4.6]} />
+      <mesh position={[4.2, 1.5, 1.5]} rotation={[0, -Math.PI / 2, 0]} receiveShadow>
+        <planeGeometry args={[11, 4.6]} />
         <meshStandardMaterial map={plaster} color="#f0d6c0" roughness={0.95} />
+      </mesh>
+      <mesh position={[0, 1.5, 5.8]} rotation={[0, Math.PI, 0]}>
+        <planeGeometry args={[12, 4.6]} />
+        <meshStandardMaterial map={plaster} color="#ebd0b9" roughness={0.95} />
       </mesh>
       {/* Skirting board */}
       <mesh position={[0, FLOOR_Y + 0.06, -1.93]}>
@@ -207,7 +213,7 @@ export default function Bedroom() {
           <meshBasicMaterial map={beam} color={night ? '#9fb0ff' : '#ffffff'} transparent opacity={night ? 0.035 : 0.07} depthWrite={false} blending={THREE.AdditiveBlending} side={THREE.DoubleSide} toneMapped={false} />
         </mesh>
       ))}
-      <Sparkles count={70} scale={[3.2, 2, 2.4]} position={[0, 0.9, -0.3]} size={2.2} speed={0.25} opacity={0.7} color="#ffe2b0" />
+      <Sparkles count={45} scale={[3.0, 1.8, 2.2]} position={[0, 1.0, -0.4]} size={1.2} speed={0.2} opacity={0.42} color={night ? '#dce4ff' : '#ffe6bc'} />
 
       {/* Bed: duvet top is y = 0, which is where the bunny stands */}
       <group>
